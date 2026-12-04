@@ -46,13 +46,13 @@ async function ai(system,user,json){
 const LEVEL='The learner is an Egyptian Arabic speaker, adult, absolute beginner (CEFR A1), weak in English. Explanations must be in simple Egyptian Arabic. Use very short, simple English. Teach general everyday English (family, food, shopping, travel, health, small talk); work English is only one part.';
 // ---- views
 const V=$('#app');let tab='home';
-const NAV=[['home','🏠','الرئيسية'],['lessons','📚','دروس'],['listen','🎧','استماع'],['write','✍️','كتابة'],['speak','🎤','كلام']];
+const NAV=[['home','🏠','الرئيسية'],['lessons','📚','دروس'],['listen','🎧','استماع'],['write','✍️','كتابة'],['speak','🎤','كلام'],['live','🗣️','مدرس حي']];
 function nav(){$('#nav').innerHTML=NAV.map(n=>`<button class="${tab===n[0]?'on':''}" onclick="go('${n[0]}')"><b>${n[1]}</b>${n[2]}</button>`).join('')}
-window.go=t=>{tab=t;speechSynthesis&&speechSynthesis.cancel();({home,lessons:lessonList,listen,write,speak,settings})[t]();nav();window.scrollTo(0,0)};
+window.go=t=>{if(tab==='live'&&t!=='live'&&typeof liveStop==='function'&&Live.state!=='idle')liveStop();tab=t;speechSynthesis&&speechSynthesis.cancel();({home,lessons:lessonList,listen,write,speak,settings,live:liveView})[t]();nav();window.scrollTo(0,0)};
 function head(t,back){return `<header>${back?`<button class="iconbtn" onclick="go('${back}')">➡️</button>`:''}<h1>${t}</h1><button class="iconbtn" onclick="go('settings')">⚙️</button></header>`}
 function home(){const n=Object.keys(P.learned).length,tot=allWords().length;
  V.innerHTML=head('إنجليزي مع عمرو 🇬🇧')+`<div class="card"><div class="row"><div><b>${streak()}</b> 🔥<div class="mut">أيام ورا بعض</div></div><div><b>${P.xp}</b> ⭐<div class="mut">نقاط</div></div><div><b>${n}/${tot}</b> 📖<div class="mut">كلمات اتعلمتها</div></div></div><div class="bar" style="margin-top:10px"><i style="width:${n/tot*100}%"></i></div></div>
- <div class="tiles"><button class="tile" onclick="go('lessons')"><span>📚</span>دروس</button><button class="tile alt" onclick="go('listen')"><span>🎧</span>استماع</button><button class="tile alt2" onclick="go('write')"><span>✍️</span>كتابة وتصحيح</button><button class="tile alt3" onclick="go('speak')"><span>🎤</span>كلام</button></div>
+ <div class="tiles"><button class="tile" onclick="go('lessons')"><span>📚</span>دروس</button><button class="tile alt" onclick="go('listen')"><span>🎧</span>استماع</button><button class="tile alt2" onclick="go('write')"><span>✍️</span>كتابة وتصحيح</button><button class="tile alt3" onclick="go('speak')"><span>🎤</span>كلام</button></div><button class="tile" style="width:100%;margin-top:12px;background:#b23a48" onclick="go('live')"><span>🗣️</span>مدرس حي بالصوت</button>
  ${K()?'':'<div class="card err">لسه مفيش مفتاح جوجل. الدروس والاستماع شغالين من غيره، لكن التصحيح والمدرس محتاجينه. افتح ⚙️.</div>'}
  <p class="mut">ذاكر 15 دقيقة في اليوم. القليل كل يوم أحسن من الكتير مرة.</p>`}
 // lessons
