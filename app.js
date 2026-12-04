@@ -21,28 +21,42 @@ function hear(onres,onend){if(!SR){alert('المتصفح ده مش بيدعم ا
  r.onresult=e=>onres(e.results[0][0].transcript);r.onerror=e=>{onend&&onend(e.error)};r.onend=()=>onend&&onend();try{r.start()}catch(e){}return r}
 // ---- Gemini
 const K=()=>store.get('key','');
-async function pickModel(){let m=store.get('model','');if(m)return m;
+async function modelList(){let l=store.get('models',[]);if(l.length)return l;
  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:{'x-goog-api-key':K()}});
  if(!r.ok)throw new Error(await errText(r));const j=await r.json();
- const c=(j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')&&/flash/.test(x.name)&&!/lite|image|tts|live|audio|thinking|exp|8b/.test(x.name));
+ const c=(j.models||[]).filter(x=>(x.supportedGenerationMethods||[]).includes('generateContent')&&/flash/.test(x.name)&&!/image|tts|live|audio|thinking|exp|8b|robotics|computer/.test(x.name));
  const ver=n=>{const m=n.match(/(\d+(?:\.\d+)?)/);return m?parseFloat(m[1]):0};
- c.sort((a,b)=>ver(b.name)-ver(a.name));if(!c.length)throw new Error('مفيش موديل مناسب لمفتاحك');
- m=c[0].name.replace('models/','');store.set('model',m);return m}
+ const lite=n=>/lite/.test(n)?1:0;
+ c.sort((a,b)=>ver(b.name)-ver(a.name)||lite(a.name)-lite(b.name));
+ l=c.map(x=>x.name.replace('models/',''));if(!l.length)throw new Error('مفيش موديل مناسب لمفتاحك');
+ store.set('models',l);return l}
+async function pickModel(){const p=store.get('model','');if(p)return p;return (await modelList())[0]}
 async function errText(r){let t='';try{const j=await r.json();t=j.error&&j.error.message||''}catch(e){}
+ if(r.status===503||r.status===500||r.status===504)return 'جوجل مشغول دلوقتي (ضغط مؤقت). جرّب بعد دقيقة.';
  if(r.status===429)return 'وصلت للحد المجاني دلوقتي. جرّب بعد شوية أو بكرة.';
  if(r.status===400&&/API key/i.test(t))return 'المفتاح غلط. راجعه في الإعدادات.';
  if(r.status===403)return 'المفتاح مش مقبول (403). اعمل مفتاح جديد.';
  return 'خطأ '+r.status+' '+t.slice(0,120)}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function ai(system,user,json){
  if(!K())throw new Error('حط مفتاح جوجل الأول من الإعدادات ⚙️');
- const model=await pickModel();
  const body={systemInstruction:{parts:[{text:system}]},contents:[].concat(user).map(u=>typeof u==='string'?{role:'user',parts:[{text:u}]}:u),generationConfig:{temperature:0.4}};
  if(json)body.generationConfig.responseMimeType='application/json';
- const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K()},body:JSON.stringify(body)});
- if(!r.ok){if(r.status===404){store.set('model','')}throw new Error(await errText(r))}
- const j=await r.json();const t=(((j.candidates||[])[0]||{}).content||{}).parts;if(!t)throw new Error('الرد جه فاضي، جرّب تاني');
- const txt=t.map(p=>p.text||'').join('');if(!json)return txt;
- try{return JSON.parse(txt.replace(/^```json|```$/g,''))}catch(e){throw new Error('الرد مش مفهوم، جرّب تاني')}}
+ let list=await modelList();const pref=store.get('model','');if(pref&&list.includes(pref))list=[pref,...list.filter(x=>x!==pref)];
+ let lastErr=null;
+ for(const model of list.slice(0,4)){
+  for(let attempt=0;attempt<3;attempt++){
+   let r;try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':K()},body:JSON.stringify(body)})}catch(e){lastErr=new Error('مفيش نت أو الاتصال ضعيف');await sleep(1200*(attempt+1));continue}
+   if(r.ok){const j=await r.json();const t=(((j.candidates||[])[0]||{}).content||{}).parts;if(!t){lastErr=new Error('الرد جه فاضي، جرّب تاني');break}
+    const txt=t.map(p=>p.text||'').join('');store.set('model',model);if(!json)return txt;
+    try{return JSON.parse(txt.replace(/^```json|```$/g,''))}catch(e){lastErr=new Error('الرد مش مفهوم، جرّب تاني');break}}
+   lastErr=new Error(await errText(r));
+   if(r.status===400||r.status===403)throw lastErr;
+   if(r.status===404)break;
+   if(r.status===429){break}
+   await sleep(1500*(attempt+1));
+  }}
+ throw lastErr||new Error('حصل خطأ، جرّب تاني')}
 const LEVEL='The learner is an Egyptian Arabic speaker, adult, absolute beginner (CEFR A1), weak in English. Explanations must be in simple Egyptian Arabic. Use very short, simple English. Teach general everyday English (family, food, shopping, travel, health, small talk); work English is only one part.';
 // ---- views
 const V=$('#app');let tab='home';
@@ -117,10 +131,10 @@ window.csend=async()=>{const t=$('#ci').value.trim();if(!t)return;S.chat.push({r
 // settings
 function settings(){V.innerHTML=head('الإعدادات ⚙️','home')+`<div class="card"><b>مفتاح جوجل (Gemini)</b><p class="mut">المفتاح بيتحفظ على موبايلك بس. مش بيتبعت لحد غير جوجل. التصحيح والمدرس بيشتغلوا بيه.</p><input type="password" id="k" placeholder="الصق المفتاح هنا" value="${esc(K())}" autocomplete="off"><button class="btn" onclick="ksave()">حفظ واختبار</button><div id="kr"></div>
  <details><summary class="mut">إزاي أجيب المفتاح (مجاني)</summary><ol class="ar"><li>افتح aistudio.google.com بحساب جوجل.</li><li>اضغط Get API key ثم Create API key.</li><li>انسخ المفتاح والصقه هنا.</li></ol></details></div>
- <div class="card"><b>موديل الذكاء</b><div class="mut" id="mn">${esc(store.get('model','') ||'بيتحدد تلقائي')}</div><button class="btn sec" onclick="store.set('model','');settings()">اختار تلقائي تاني</button></div>
+ <div class="card"><b>موديل الذكاء</b><div class="mut" id="mn">${esc(store.get('model','') ||'بيتحدد تلقائي')}</div><button class="btn sec" onclick="store.set('model','');store.set('models',[]);settings()">اختار تلقائي تاني</button></div>
  <div class="card"><button class="btn bad" onclick="if(confirm('تمسح كل تقدمك؟')){localStorage.clear();P={xp:0,days:[],learned:{},quiz:{ok:0,all:0}};go('home')}">مسح التقدم والمفتاح</button></div>`}
 window.store=store;
-window.ksave=async()=>{const k=$('#k').value.trim();store.set('key',k);store.set('model','');const r=$('#kr');r.textContent='بجرب...';
+window.ksave=async()=>{const k=$('#k').value.trim();store.set('key',k);store.set('model','');store.set('models',[]);const r=$('#kr');r.textContent='بجرب...';
  try{const t=await ai('Reply with JSON only.','Say {"ok":true}',true);r.innerHTML='<p style="color:var(--ok)">✅ شغال! الموديل: '+esc(store.get('model',''))+'</p>'}catch(e){r.innerHTML=`<p class="err">${esc(e.message)}</p>`}}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 go('home');
